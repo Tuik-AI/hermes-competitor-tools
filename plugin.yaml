@@ -1,0 +1,31 @@
+manifest_version: 2
+name: competitor-tools
+version: "1.0.0"
+description: Competitive intelligence tools and skills for Hermes Agent — 3-brand focus workspace with undo history, SSRF-hardened website/pricing/technographics analyzer, Pillow 2x2 competitive positioning matrix renderer, and optional treg.to & Context.dev competitor discovery, social teardown, and review mining with built-in caching and per-turn call caps.
+author: Tuik AI
+license: MIT
+homepage: https://github.com/Tuik-AI/hermes-competitor-tools
+requires_hermes: ">=0.23.0"
+python_dependencies:
+  - "pillow>=10.0,<14.0"
+requires_env: []
+optional_env:
+  - TREG_TOKEN
+  - CONTEXT_DEV_API_KEY
+  - COMP_API_CACHE_TTL_S
+  - COMP_MAX_PAID_CALLS_PER_TURN
+  - COMP_TURN_BUDGET_IDLE_S
+provides_tools:
+  - competitor_brand_focus
+  - competitor_discover
+  - competitor_analyze_website
+  - competitor_social_and_channels
+  - competitor_fetch_reviews
+  - competitor_render_matrix
+provides_hooks: []
+tags:
+  - competitive-intelligence
+  - market-research
+  - positioning
+  - swot
+  - gtm
