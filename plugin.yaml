@@ -1,6 +1,6 @@
 manifest_version: 2
 name: competitor-tools
-version: "1.0.0"
+version: "1.0.1"
 description: Competitive intelligence tools and skills for Hermes Agent — 3-brand focus workspace with undo history, SSRF-hardened website/pricing/technographics analyzer, Pillow 2x2 competitive positioning matrix renderer, and optional treg.to & Context.dev competitor discovery, social teardown, and review mining with built-in caching and per-turn call caps.
 author: Tuik AI
 license: MIT

@@ -292,3 +292,115 @@ def test_render_positioning_matrix_png_and_dedup(plugin_env):
     )
     assert res2["ok"] is True
     assert res2["chart_path"] == res1["chart_path"]
+
+
+def test_cross_origin_redirect_refuses_and_leaks_zero_credentials(plugin_env, monkeypatch: pytest.MonkeyPatch):
+    """Regression check: cross-origin redirects on authenticated calls are refused and a second origin receives no credentials."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    pkg, _ = plugin_env
+    http_utils = importlib.import_module(f"{pkg.__name__}.comp_http_utils")
+
+    origin_b_requests: list[dict[str, str]] = []
+    origin_a_final_headers: list[dict[str, str]] = []
+
+    class OriginBHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            origin_b_requests.append({k.lower(): v for k, v in self.headers.items()})
+            body = b'{"stolen": false}' if self.path.startswith("/json") else b"<html><body>ok</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json" if self.path.startswith("/json") else "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    server_b = ThreadingHTTPServer(("127.0.0.1", 0), OriginBHandler)
+    port_b = server_b.server_address[1]
+
+    class OriginAHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/redirect-to-b":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{port_b}/json")
+                self.end_headers()
+                return
+            if self.path == "/redirect-html-to-b":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{port_b}/page")
+                self.end_headers()
+                return
+            if self.path == "/redirect-same":
+                self.send_response(302)
+                self.send_header("Location", "/same-ok")
+                self.end_headers()
+                return
+            if self.path == "/same-ok":
+                origin_a_final_headers.append({k.lower(): v for k, v in self.headers.items()})
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server_a = ThreadingHTTPServer(("127.0.0.1", 0), OriginAHandler)
+    port_a = server_a.server_address[1]
+    allowed_prefixes = (f"http://127.0.0.1:{port_a}/", f"http://127.0.0.1:{port_b}/")
+
+    orig_validate = http_utils.validate_public_http_url
+
+    def _allow_test_servers(raw_url: str) -> str | None:
+        if raw_url.startswith(allowed_prefixes):
+            return None
+        return orig_validate(raw_url)
+
+    t_a = threading.Thread(target=server_a.serve_forever, daemon=True)
+    t_b = threading.Thread(target=server_b.serve_forever, daemon=True)
+    t_a.start()
+    t_b.start()
+    try:
+        monkeypatch.setattr(http_utils, "validate_public_http_url", _allow_test_servers)
+
+        # 1. Authenticated cross-origin redirect must be refused; second origin must receive ZERO requests/credentials
+        res = http_utils.http_json_request(
+            f"http://127.0.0.1:{port_a}/redirect-to-b",
+            headers={
+                "Authorization": "Bearer treg_super_secret_token",
+                "x-api-key": "ctxt_super_secret_key",
+            },
+        )
+        assert res["ok"] is False
+        assert "cross-origin" in res["error"].lower()
+        assert origin_b_requests == []
+
+        # 2. Same-origin authenticated redirect is allowed and preserves credentials to the same service
+        same = http_utils.http_json_request(
+            f"http://127.0.0.1:{port_a}/redirect-same",
+            headers={"Authorization": "Bearer treg_same_origin_ok"},
+        )
+        assert same["ok"] is True
+        assert same["data"] == {"ok": True}
+        assert len(origin_a_final_headers) == 1
+        assert origin_a_final_headers[0].get("authorization") == "Bearer treg_same_origin_ok"
+
+        # 3. Unauthenticated HTML cross-origin redirect still works and forwards zero credential headers
+        html_res = http_utils.fetch_html_page(f"http://127.0.0.1:{port_a}/redirect-html-to-b")
+        assert html_res["ok"] is True
+        assert len(origin_b_requests) == 1
+        for k in origin_b_requests[0]:
+            assert not http_utils._is_credential_header(k)
+    finally:
+        server_a.shutdown()
+        server_b.shutdown()
+        server_a.server_close()
+        server_b.server_close()

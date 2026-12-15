@@ -282,12 +282,50 @@ def scrub_payload(obj: Any) -> Any:
     return obj
 
 
+_CREDENTIAL_HEADERS = frozenset({
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "x-api-key",
+    "x-treg-token",
+    "api-key",
+    "apikey",
+})
+
+
+def _is_credential_header(name: str) -> bool:
+    low = (name or "").strip().lower()
+    return low in _CREDENTIAL_HEADERS or low.endswith(("-api-key", "-token", "-secret", "-auth"))
+
+
+def _url_origin(raw_url: str) -> tuple[str, str, int]:
+    parsed = urllib.parse.urlparse((raw_url or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower()
+    port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+    return (scheme, host, port)
+
+
+def _strip_credential_headers(req: urllib.request.Request) -> None:
+    for hdr_dict in (req.headers, req.unredirected_hdrs):
+        for key in [k for k in hdr_dict if _is_credential_header(k)]:
+            del hdr_dict[key]
+
+
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        reason = validate_public_http_url(newurl)
+        resolved_url = urllib.parse.urljoin(req.full_url, newurl)
+        reason = validate_public_http_url(resolved_url)
         if reason:
             raise urllib.error.URLError(f"Refused redirect: {reason}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        cross_origin = _url_origin(req.full_url) != _url_origin(resolved_url)
+        has_credentials = any(_is_credential_header(k) for k, _ in req.header_items())
+        if cross_origin and has_credentials:
+            raise urllib.error.URLError("Refused cross-origin redirect on authenticated request.")
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved_url)
+        if new_req is not None and cross_origin:
+            _strip_credential_headers(new_req)
+        return new_req
 
 
 _SAFE_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
@@ -317,7 +355,7 @@ def http_json_request(
         req_headers.setdefault("Content-Type", "application/json")
         body_bytes = json.dumps(payload).encode("utf-8")
 
-    req = urllib.request.Request(  # nosec B310
+    req = urllib.request.Request(  # noqa: S310  # nosec B310
         url, data=body_bytes, headers=req_headers, method=method.upper()
     )
     try:
@@ -364,7 +402,7 @@ def fetch_html_page(url: str, timeout: int = 18) -> dict[str, Any]:
     if reason:
         return {"ok": False, "url": target, "error": f"Refused to fetch: {reason}"}
 
-    req = urllib.request.Request(  # nosec B310
+    req = urllib.request.Request(  # noqa: S310  # nosec B310
         target,
         headers={
             "User-Agent": (
