@@ -74,7 +74,7 @@ Or install directly from GitHub:
 hermes plugins install https://github.com/Tuik-AI/hermes-competitor-tools
 ```
 
-Requires Hermes Agent `>=0.23.0`. Automatically installs `pillow` for generating 2x2 positioning charts.
+Requires Hermes Agent `>=0.23.0`. Automatically installs one small image library (`pillow`) for drawing 2x2 charts.
 
 ---
 
@@ -111,8 +111,8 @@ In accordance with Hermes Plugin Catalog guidelines:
   - Public competitor websites (`http://` / `https://`) when you ask Hermes to analyze a site. Internal, private, and local network addresses and unsafe redirects are always blocked.
   - `treg.to`: only when `TREG_TOKEN` is set and you request discovery, social posts, or reviews (capped per turn and cached).
   - `api.context.dev`: only when `CONTEXT_DEV_API_KEY` is set and you request company search, brand styles, site maps, or G2/Reddit reviews (likewise capped and cached).
-- **Content protection:** Public pages, social posts, and reviews are cleaned to strip hidden prompt-override instructions, and outputs hide any configured API keys.
-- **No external shell commands, no tracking, no background daemons, no self-updating.**
+- **Content protection:** Public pages, social posts, and reviews are cleaned to remove hidden instructions, and outputs hide any saved API keys.
+- **No tracking, no background services, no self-updating.**
 
 ---
 
